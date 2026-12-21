@@ -5,6 +5,7 @@ import path from 'node:path';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
+import { SUPPORTED_NEXT_RANGE } from '../../../packages/adapter/src/patches/versions.ts';
 import { REVIEWED } from '../src/reviewed.ts';
 
 /* eslint-disable sonarjs/no-os-command-from-path -- integration fixtures run the installed Git, GPG, OpenSSH, and Bash using only private temporary files. */
@@ -20,6 +21,7 @@ const CANARY_COMMIT = 'a'.repeat(40);
 const STABLE_SCHEDULE = '23 17 * * *';
 const CANARY_SCHEDULE = '23 18 * * *';
 const SKIPPED_SCHEDULE = '23 19 * * *';
+const FLOOR_SCHEDULE = '23 20 * * 0';
 
 interface NetworkReply {
   readonly registry?: string;
@@ -341,6 +343,7 @@ describe('workflow security', () => {
         TARGET: 'node',
         NEXTJS_REF: ref,
         NIGHTLY_NEXTJS_REF: workflowSetting('NIGHTLY_NEXTJS_REF'),
+        FLOOR_NEXTJS_REF: workflowSetting('FLOOR_NEXTJS_REF'),
         RUNNER_SHARDS: workflowSetting('RUNNER_SHARDS'),
         SKIPPED_SHARDS: workflowSetting('SKIPPED_SHARDS'),
         TESTS: 'all',
@@ -457,6 +460,36 @@ describe('workflow security', () => {
       expect(output).toContain('population=upstream\n');
     },
   );
+
+  it('runs the oldest release the adapter supports once a week, over the whole manifest', () => {
+    const result = plan('ignored', {
+      EVENT: 'schedule',
+      SCHEDULE: FLOOR_SCHEDULE,
+      TARGET: 'host',
+      TESTS: 'ignored',
+      ONLY: '9',
+      POPULATION: 'skipped',
+    });
+    const total = Number(workflowSetting('RUNNER_SHARDS'));
+    const matrix = { include: lanes(['cloudflare', 'node'], ['24', '26'], total) };
+    const output = readFileSync(result.output, 'utf8');
+
+    expect(result.status).toBe(0);
+    expect(deployTestsWorkflow()).toContain(`    - cron: '${FLOOR_SCHEDULE}'`);
+    expect(output).toContain(`matrix=${JSON.stringify(matrix)}\n`);
+    expect(output).toContain('total=64\nparallel=256\nconcurrency=2\n');
+    expect(output).toContain('tests=all\ncache=none\n');
+    expect(output).toContain(`nextjs=${workflowSetting('FLOOR_NEXTJS_REF')}\n`);
+    expect(output).toContain('population=upstream\n');
+    expect(result.commands).toStrictEqual([]);
+  });
+
+  it('pins the weekly release to the floor of the supported range, not a second pin that can drift', () => {
+    const floor = /^>=\s*(\d+\.\d+\.\d+)/u.exec(SUPPORTED_NEXT_RANGE)?.[1];
+
+    expect(floor).toBeDefined();
+    expect(workflowSetting('FLOOR_NEXTJS_REF')).toBe(`v${String(floor)}`);
+  });
 
   it('defaults a dispatch to the release the nights run, which the reviewed cases read', () => {
     const nightly = workflowSetting('NIGHTLY_NEXTJS_REF');

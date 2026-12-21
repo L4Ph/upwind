@@ -11,6 +11,10 @@ name: Deploy tests
 # are built and served under (24 and 26). A third run each night takes what that manifest leaves out,
 # with the cases the suites register otherwise or not at all when deployed (`population: skipped`,
 # `tools/deploy-tests/src/population.ts`): recorded on its own, since it is not the suite Next.js runs.
+# And once a week, on Sunday evening, a fourth run takes the oldest release the adapter supports — the
+# floor of `SUPPORTED_NEXT_RANGE` — so the published compatibility site
+# (`tools/compat-site/README.md`) shows the whole width of the range beside the supported release and
+# the canary.
 # Every push to a pull request runs `node`
 # over the whole manifest against the supported release; a newer push to the same pull request cancels
 # the run before it. CI checks the hooks themselves on every pull request (`check:deploy-tests`,
@@ -55,6 +59,8 @@ on:
     - cron: '23 17 * * *'
     - cron: '23 18 * * *'
     - cron: '23 19 * * *'
+    # Sunday evening: the oldest release the adapter supports, the floor of `SUPPORTED_NEXT_RANGE`.
+    - cron: '23 20 * * 0'
   workflow_dispatch:
     inputs:
       target:
@@ -120,6 +126,10 @@ env:
   # The supported release a night's first run and a pull request's run test against: the one a dispatch
   # defaults to (`nextjsRef`), which moves with it. The other night's run resolves npm's canary below.
   NIGHTLY_NEXTJS_REF: 'v16.5.3'
+  # The oldest release the adapter supports: the floor of `SUPPORTED_NEXT_RANGE`
+  # (`packages/adapter/src/patches/versions.ts`), which the weekly Sunday run tests over the whole
+  # manifest. A test holds the two to each other (`workflow-security.test.ts`).
+  FLOOR_NEXTJS_REF: 'v16.2.0'
   # The pieces the runner's targets are cut into, a night's run and a dispatch that names none: as fine
   # as the plan cuts. Both targets in 64 pieces each is 128 jobs, inside the 256 a matrix holds, and
   # each piece about seventeen suites — a job a few minutes long beside its own setup.
@@ -184,8 +194,9 @@ jobs:
           set -euo pipefail
           # A night's run is both of the runner's targets over the whole manifest, cut as finely as
           # `RUNNER_SHARDS` says, or over what the supported release skips in deploy mode, cut as
-          # `SKIPPED_SHARDS` says; a pull request's, `node` alone, against the supported release; a
-          # dispatch is what it was asked for.
+          # `SKIPPED_SHARDS` says; the week's fourth run is the same over the oldest supported release;
+          # a pull request's, `node` alone, against the supported release; a dispatch is what it was
+          # asked for.
           if [ "$EVENT" = 'pull_request' ]; then
             targets='node'
             nodes='24'
@@ -205,6 +216,7 @@ jobs:
             population='upstream'
             case "$SCHEDULE" in
               '23 17 * * *') nextjs="$NIGHTLY_NEXTJS_REF" ;;
+              '23 20 * * 0') nextjs="$FLOOR_NEXTJS_REF" ;;
               '23 19 * * *')
                 nextjs="$NIGHTLY_NEXTJS_REF"
                 population='skipped'
