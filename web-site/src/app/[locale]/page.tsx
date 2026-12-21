@@ -2,12 +2,15 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 
 import { LandingSectionViews } from '@/components/analytics/landing-section-views.tsx';
+import { CompatReport } from '@/components/compat/report.tsx';
 import { Prose } from '@/components/prose.tsx';
 import { SiteFooter } from '@/components/site-footer.tsx';
 import { SiteHeader } from '@/components/site-header.tsx';
 import type { Copy, Term } from '@/content/copy.ts';
 import { dictionary } from '@/content/dictionary.ts';
+import type { Locale } from '@/i18n/locales.ts';
 import { frameLocale, resolveLocale } from '@/i18n/resolve-locale.ts';
+import { loadCompatFeed } from '@/lib/compat/feed.ts';
 import { buildPageMetadata } from '@/lib/metadata.ts';
 import {
   CONTRIBUTING_URL,
@@ -185,6 +188,41 @@ function Serves({ copy }: { readonly copy: Copy }): ReactNode {
   );
 }
 
+/**
+ * What Next.js's own deploy-mode tests say about Upwind, from the compatibility feed read when this
+ * page is built. The feed is published by `tools/compat-feed`; with none yet, the section says so
+ * rather than showing a number nobody measured.
+ */
+async function Compatibility({
+  copy,
+  locale,
+}: {
+  readonly copy: Copy;
+  readonly locale: Locale;
+}): Promise<ReactNode> {
+  const feed = await loadCompatFeed();
+  const measurements = feed?.measurements ?? [];
+  return (
+    <section
+      aria-labelledby="compatibility-title"
+      data-track-section="compatibility"
+      className={SECTION}
+    >
+      <h2 id="compatibility-title" className={SECTION_TITLE}>
+        {copy.compatibility.title}
+      </h2>
+      <p className={SECTION_BODY}>
+        <Prose>{copy.compatibility.body}</Prose>
+      </p>
+      {feed === undefined || measurements.length === 0 ? (
+        <p className="mt-8 text-sm text-muted">{copy.compatibility.unavailable}</p>
+      ) : (
+        <CompatReport feed={feed} copy={copy.compatibility} locale={locale} />
+      )}
+    </section>
+  );
+}
+
 function Packages({ copy }: { readonly copy: Copy }): ReactNode {
   return (
     <section aria-labelledby="packages-title" data-track-section="packages" className={SECTION}>
@@ -294,6 +332,7 @@ export default async function Home(props: {
         <Bundle copy={copy} />
         <Development copy={copy} />
         <Serves copy={copy} />
+        <Compatibility copy={copy} locale={locale} />
         <Packages copy={copy} />
         <Status copy={copy} />
       </main>

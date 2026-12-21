@@ -166,9 +166,9 @@ describe('the published feed index', () => {
     expect(() => parseIndex({ ...index, sequence: -1 })).toThrow('not an integer');
   });
 
-  it('keeps detail files gzipped, one per measurement', () => {
+  it('keeps one detail file per measurement', () => {
     expect(detailPath('100-1-node-24-upstream-none-16.5.3')).toBe(
-      'lanes/100-1-node-24-upstream-none-16.5.3.json.gz',
+      'lanes/100-1-node-24-upstream-none-16.5.3.json',
     );
   });
 });

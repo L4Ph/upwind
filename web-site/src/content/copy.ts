@@ -1,3 +1,4 @@
+import type { CompatPopulation, CompatTarget } from '@/lib/compat/feed.ts';
 import type { PackageId } from '@/lib/site.ts';
 
 /**
@@ -17,6 +18,26 @@ export interface Term {
   /** Names a thing, and is often code; the page decides whether it is set in the mono face. */
   readonly term: string;
   readonly description: string;
+}
+
+export interface CompatibilityCopy {
+  readonly title: string;
+  readonly body: string;
+  readonly unavailable: string;
+  readonly conditions: string;
+  readonly passing: string;
+  readonly source: string;
+  readonly none: string;
+  readonly partial: string;
+  readonly unjudged: string;
+  readonly incomplete: string;
+  readonly details: string;
+  readonly notes: string;
+  readonly counts: string;
+  readonly reasons: string;
+  readonly hosted: string;
+  readonly targets: Readonly<Record<CompatTarget, string>>;
+  readonly populations: Readonly<Record<CompatPopulation, string>>;
 }
 
 export interface Copy {
@@ -66,6 +87,7 @@ export interface Copy {
     readonly npmLabel: string;
     readonly readmeLabel: string;
   };
+  readonly compatibility: CompatibilityCopy;
   readonly status: {
     readonly title: string;
     readonly body: string;

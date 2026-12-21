@@ -141,6 +141,27 @@ export const en = {
     npmLabel: 'npm',
     readmeLabel: 'Readme',
   },
+  compatibility: {
+    title: 'Compatibility',
+    body: 'We run the official Next.js deployment tests on Upwind and compare pass rates across environments. Rates exclude skipped tests.',
+    unavailable: 'Test results are currently unavailable.',
+    conditions: 'Tested with Next.js {version} · Node.js {node}',
+    passing: '{passing} of {ran} passed',
+    source: 'Test run',
+    none: 'Not measured',
+    partial: 'Selected tests only',
+    unjudged: 'Failure causes have not been classified.',
+    incomplete: 'Incomplete results',
+    details: 'All environments and failure breakdowns',
+    notes:
+      'Failures include issues with Next.js and the test environment. Tests expected to fail on Vercel count as passes if they complete on Upwind.',
+    counts: 'Failed: {failed} · Skipped: {skipped}',
+    reasons:
+      'Failures by cause: Next.js {upstream}, infrastructure or environment {environment}, unclassified {unknown}',
+    hosted: 'Hosted cache enabled',
+    targets: { cloudflare: 'Cloudflare Workers', node: 'Node.js server', host: 'Arkor host' },
+    populations: { upstream: 'Deployment tests', skipped: 'Tests skipped by Next.js' },
+  },
   status: {
     title: 'Before 1.0',
     body: 'Early software, and it says so rather than letting you find out.',

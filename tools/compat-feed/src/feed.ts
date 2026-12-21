@@ -101,9 +101,9 @@ export function appendMeasurements(
   };
 }
 
-/** The detail file's path within the feed, for one measurement. Gzipped: a lane is a few hundred kilobytes of JSON. */
+/** The detail file's path within the feed, for one measurement. */
 export function detailPath(id: string): string {
-  return `lanes/${id}.json.gz`;
+  return `lanes/${id}.json`;
 }
 
 /** Where the feed is readable without a checkout of its branch. */

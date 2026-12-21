@@ -4,8 +4,7 @@ import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { readFeed } from '../src/build-site.ts';
-import { parseIndex } from '../src/contract.ts';
+import { parseIndex, parseLaneDetail } from '../src/contract.ts';
 import { publishRun, trustedRun } from '../src/publish.ts';
 import { eventOf, REPOSITORY, keptSuite, temporary, verdictOf, writeArtifact } from './helpers.ts';
 
@@ -33,6 +32,10 @@ function nodeArtifacts(base: string, runId: number, outcome: 'passed' | 'failed'
           },
     ),
   });
+}
+
+function readJson(file: string): unknown {
+  return JSON.parse(readFileSync(file, 'utf8')) as unknown;
 }
 
 describe('which runs may publish', () => {
@@ -76,7 +79,7 @@ describe('which runs may publish', () => {
 });
 
 describe('publishing a run', () => {
-  it('writes the feed, the detail files and the site from the run’s artifacts', () => {
+  it('writes the index and one detail file per lane from the run’s artifacts', () => {
     const base = temporary();
     const artifacts = path.join(base, 'artifacts');
     mkdirSync(artifacts);
@@ -89,39 +92,35 @@ describe('publishing a run', () => {
       suites: [keptSuite(A, { 'a passes': { status: 'passed' } })],
     });
     const feed = path.join(base, 'feed');
-    const site = path.join(base, 'site');
 
     const result = publishRun({
       artifactsDirectory: artifacts,
       feedDirectory: feed,
-      siteDirectory: site,
       event: eventOf({ id: 100 }),
       repository: REPOSITORY,
       publishedAt: '2026-12-20T22:00:00Z',
     });
 
-    expect(result).toStrictEqual({ changed: true, measurements: 2, sequence: 1, siteFiles: 5 });
+    expect(result).toStrictEqual({ changed: true, measurements: 2, sequence: 1 });
 
-    const indexText = readFileSync(path.join(feed, 'index.json'), 'utf8');
-    const index = parseIndex(JSON.parse(indexText) as unknown);
+    const index = parseIndex(readJson(path.join(feed, 'index.json')));
 
     expect(index.measurements.map((measurement) => measurement.id)).toStrictEqual([
       '100-1-host-24-upstream-hosted-16.5.3',
       '100-1-node-24-upstream-none-16.5.3',
     ]);
     expect(readdirSync(path.join(feed, 'lanes'))).toStrictEqual([
-      '100-1-host-24-upstream-hosted-16.5.3.json.gz',
-      '100-1-node-24-upstream-none-16.5.3.json.gz',
+      '100-1-host-24-upstream-hosted-16.5.3.json',
+      '100-1-node-24-upstream-none-16.5.3.json',
     ]);
 
-    const details = readFeed(feed).details;
+    const detail = parseLaneDetail(
+      readJson(path.join(feed, 'lanes', '100-1-node-24-upstream-none-16.5.3.json')),
+      '100-1-node-24-upstream-none-16.5.3',
+    );
 
-    expect(details.get('100-1-node-24-upstream-none-16.5.3')).toHaveLength(1);
-
-    const html = readFileSync(path.join(site, 'index.html'), 'utf8');
-
-    expect(html).toContain('1 of 1 Next.js deploy tests passing');
-    expect(html).toContain('Cloudflare Workers');
+    expect(detail.suites).toHaveLength(1);
+    expect(detail.suites[0]?.counts.passed).toBe(1);
   });
 
   it('leaves the feed alone when the same run is published again', () => {
@@ -133,7 +132,6 @@ describe('publishing a run', () => {
     const options = {
       artifactsDirectory: artifacts,
       feedDirectory: feed,
-      siteDirectory: path.join(base, 'site'),
       event: eventOf({ id: 100 }),
       repository: REPOSITORY,
       publishedAt: '2026-12-20T22:00:00Z',
@@ -151,7 +149,6 @@ describe('publishing a run', () => {
   it('replaces an older measurement of a lane and removes its detail file', () => {
     const base = temporary();
     const feed = path.join(base, 'feed');
-    const site = path.join(base, 'site');
     for (const [runId, outcome] of [
       [100, 'passed'],
       [101, 'failed'],
@@ -162,23 +159,26 @@ describe('publishing a run', () => {
       publishRun({
         artifactsDirectory: artifacts,
         feedDirectory: feed,
-        siteDirectory: site,
         event: eventOf({ id: runId }),
         repository: REPOSITORY,
         publishedAt: '2026-12-20T22:00:00Z',
       });
     }
 
-    const index = readFeed(feed).index;
+    const index = parseIndex(readJson(path.join(feed, 'index.json')));
 
     expect(index.sequence).toBe(2);
     expect(index.measurements.map((measurement) => measurement.runId)).toStrictEqual(['101']);
     expect(readdirSync(path.join(feed, 'lanes'))).toStrictEqual([
-      '101-1-node-24-upstream-none-16.5.3.json.gz',
+      '101-1-node-24-upstream-none-16.5.3.json',
     ]);
-    expect(readFileSync(path.join(site, 'index.html'), 'utf8')).toContain(
-      '0 of 1 Next.js deploy tests passing',
+
+    const detail = parseLaneDetail(
+      readJson(path.join(feed, 'lanes', '101-1-node-24-upstream-none-16.5.3.json')),
+      '101-1-node-24-upstream-none-16.5.3',
     );
+
+    expect(detail.suites[0]?.counts.failed).toBe(1);
   });
 
   it('publishes nothing from a run that left no artifacts', () => {
@@ -194,7 +194,7 @@ describe('publishing a run', () => {
       publishedAt: '2026-12-20T22:00:00Z',
     });
 
-    expect(result).toStrictEqual({ changed: false, measurements: 0, sequence: 0, siteFiles: 0 });
+    expect(result).toStrictEqual({ changed: false, measurements: 0, sequence: 0 });
     expect(existsSync(path.join(base, 'feed', 'index.json'))).toBe(false);
   });
 
@@ -243,6 +243,7 @@ describe('the publisher’s command line', () => {
     writeFileSync(event, JSON.stringify(eventOf({ id: 100 })));
     const output = path.join(base, 'output.txt');
     writeFileSync(output, '');
+    const feed = path.join(base, 'feed');
 
     execFileSync(
       process.execPath,
@@ -251,9 +252,7 @@ describe('the publisher’s command line', () => {
         '--artifacts',
         artifacts,
         '--feed',
-        path.join(base, 'feed'),
-        '--site',
-        path.join(base, 'site'),
+        feed,
         '--event',
         event,
         '--repository',
@@ -263,7 +262,7 @@ describe('the publisher’s command line', () => {
     );
 
     expect(readFileSync(output, 'utf8')).toBe('changed=true\nsequence=1\nmeasurements=1\n');
-    expect(existsSync(path.join(base, 'site', 'index.html'))).toBe(true);
+    expect(existsSync(path.join(feed, 'index.json'))).toBe(true);
   });
 
   it('exits non-zero for an event that may not publish', () => {
@@ -272,7 +271,7 @@ describe('the publisher’s command line', () => {
     writeFileSync(event, JSON.stringify(eventOf({ event: 'pull_request' })));
 
     expect(() => {
-      return execFileSync(
+      execFileSync(
         process.execPath,
         [
           PUBLISH,
@@ -321,7 +320,7 @@ describe('the publishing workflow', () => {
   it('reads that attempt’s artifacts as data and never checks out the run’s head', () => {
     expect(workflow).toContain('run-id:');
     expect(workflow).toContain('github.event.workflow_run.id');
-    expect(workflow).toContain('node tools/compat-site/src/publish.ts');
+    expect(workflow).toContain('node tools/compat-feed/src/publish.ts');
     expect(workflow).not.toContain('github.event.workflow_run.head_sha');
   });
 });

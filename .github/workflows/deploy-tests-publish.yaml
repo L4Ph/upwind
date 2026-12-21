@@ -1,8 +1,8 @@
 name: Publish deploy-tests results
 
-# The compatibility site's publication step: when a `Deploy tests` run of `main` completes, a job on
-# trusted `main` code reads that run's artifacts as data, folds the run's lanes into the results
-# feed and regenerates the static site from the feed (`tools/compat-site/README.md`).
+# The compatibility feed's publication step: when a `Deploy tests` run of `main` completes, a job on
+# trusted `main` code reads that run's artifacts as data and folds the run's lanes into the feed the
+# web-site's compatibility section reads (`tools/compat-feed/README.md`).
 #
 # Only scheduled and dispatched runs of `main` publish. A pull request's run builds and serves code
 # from wherever the pull request came from, and its artifacts are not a measurement of this
@@ -10,11 +10,9 @@ name: Publish deploy-tests results
 # never checks out the run's head: it checks out `main`, holds the only write token, and treats every
 # artifact as untrusted JSON.
 #
-# One branch is published, `deploy-tests-results`, as a single snapshot commit each time: the feed
-# under `feed/` (`index.json` and one gzipped detail file per measurement) and the generated site
-# under `docs/`, which GitHub Pages serves with its source set to this branch's `/docs` folder. The
-# branch is rewritten rather than appended to, so it stays the size of the latest measurements
-# instead of growing by a night's results every night.
+# The feed lives on one branch, `deploy-tests-results`: `index.json` (the latest measurement of each
+# lane) and `lanes/<id>.json` (its suites), readable without a checkout at
+# `https://raw.githubusercontent.com/<owner>/<repo>/deploy-tests-results/index.json`.
 
 on:
   workflow_run:
@@ -67,56 +65,45 @@ jobs:
           path: ${{ runner.temp }}/deploy-artifacts
           github-token: ${{ github.token }}
           run-id: ${{ github.event.workflow_run.id }}
-      # The previous snapshot is read back for its feed only: the site is regenerated from it.
-      - name: Read the previous publication
+      # The feed branch, checked out into a worktree of its own: the existing one where there is one,
+      # or an orphan that the first publication creates.
+      - name: Prepare the feed branch
         env:
-          PUBLISHED: ${{ runner.temp }}/published
+          FEED_DIRECTORY: ${{ runner.temp }}/deploy-tests-feed
         run: |
           set -euo pipefail
-          mkdir -p "$PUBLISHED"
           if git ls-remote --exit-code origin refs/heads/deploy-tests-results >"$RUNNER_TEMP/results-ref"; then
             git fetch --depth=1 origin refs/heads/deploy-tests-results
-            git rev-parse FETCH_HEAD >"$RUNNER_TEMP/previous-commit"
-            if git cat-file -e FETCH_HEAD:feed/index.json 2>/dev/null; then
-              git archive FETCH_HEAD feed | tar -x -C "$PUBLISHED"
+            git worktree add --detach "$FEED_DIRECTORY" FETCH_HEAD
+          else
+            status=$?
+            if [ "$status" -ne 2 ]; then
+              exit "$status"
             fi
+            git worktree add --detach "$FEED_DIRECTORY" HEAD
+            git -C "$FEED_DIRECTORY" switch --orphan deploy-tests-results
           fi
       # The artifacts are JSON data; publish.ts validates every field it reads and never runs any of it.
-      - name: Publish the feed and regenerate the site
-        id: publish
+      - name: Publish the run’s lanes
         env:
-          PUBLISHED: ${{ runner.temp }}/published
+          FEED_DIRECTORY: ${{ runner.temp }}/deploy-tests-feed
         run: |
           set -euo pipefail
-          node tools/compat-site/src/publish.ts \
+          node tools/compat-feed/src/publish.ts \
             --artifacts "$RUNNER_TEMP/deploy-artifacts" \
-            --feed "$PUBLISHED/feed" \
-            --site "$PUBLISHED/docs"
-      # One snapshot commit on `deploy-tests-results`: the feed and the site, nothing else. An
-      # unchanged tree (a replay of the same run) pushes nothing.
-      - name: Push the snapshot
-        if: steps.publish.outputs.measurements != '0'
+            --feed "$FEED_DIRECTORY"
+      - name: Commit and push the feed
         env:
-          PUBLISHED: ${{ runner.temp }}/published
+          FEED_DIRECTORY: ${{ runner.temp }}/deploy-tests-feed
         run: |
           set -euo pipefail
-          export GIT_INDEX_FILE="$RUNNER_TEMP/published.index"
-          rm -f "$GIT_INDEX_FILE"
-          git --work-tree="$PUBLISHED" add -A
-          tree="$(git write-tree)"
-          previous=''
-          if [ -f "$RUNNER_TEMP/previous-commit" ]; then
-            previous="$(cat "$RUNNER_TEMP/previous-commit")"
-            if [ "$(git rev-parse "$previous^{tree}")" = "$tree" ]; then
-              echo 'The published tree is unchanged; nothing to push.'
-              exit 0
-            fi
+          git -C "$FEED_DIRECTORY" add --all
+          if git -C "$FEED_DIRECTORY" diff --cached --quiet; then
+            echo 'The feed is unchanged; nothing to push.'
+            exit 0
           fi
-          bot=(-c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com')
-          if [ -n "$previous" ]; then
-            commit="$(git "${bot[@]}" commit-tree "$tree" -p "$previous" -m 'data: publish deploy-tests results')"
-            git push --force-with-lease="refs/heads/deploy-tests-results:$previous" origin "$commit:refs/heads/deploy-tests-results"
-          else
-            commit="$(git "${bot[@]}" commit-tree "$tree" -m 'data: publish deploy-tests results')"
-            git push origin "$commit:refs/heads/deploy-tests-results"
-          fi
+          git -C "$FEED_DIRECTORY" \
+            -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m 'data: publish deploy-tests results'
+          git -C "$FEED_DIRECTORY" push origin HEAD:refs/heads/deploy-tests-results

@@ -1,15 +1,14 @@
 {
-  "name": "@upwind-tools/compat-site",
+  "name": "@upwind-tools/compat-feed",
   "version": "0.0.0",
   "private": true,
-  "description": "Publishes deploy-tests results as a compact feed and generates the compatibility site from them.",
+  "description": "Publishes deploy-tests results as the compatibility feed the web-site reads.",
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "publish-feed": "node src/publish.ts",
-    "build-site": "node src/build-site.ts"
+    "publish-feed": "node src/publish.ts"
   },
   "devDependencies": {
     "@types/node": "catalog:",

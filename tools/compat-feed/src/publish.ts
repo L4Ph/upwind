@@ -1,9 +1,9 @@
 /**
  * The feed's publisher: the one job that holds a write token reads a completed `Deploy tests` run's
- * artifacts as data, aggregates them into lanes, appends them to the feed branch's index and detail
- * files, and — where a site directory is named — regenerates the static site from the feed.
+ * artifacts as data, aggregates them into lanes and writes them into the feed branch's index and
+ * detail files, which the web-site's compatibility section reads.
  *
- *   node tools/compat-site/src/publish.ts --artifacts <dir> --feed <dir> [--site <dir>] [--event <file>]
+ *   node tools/compat-feed/src/publish.ts --artifacts <dir> --feed <dir> [--event <file>]
  *
  * Only a completed scheduled or dispatched run of `main`, of this repository and not a fork, is
  * published: a pull request's run builds and serves code from wherever the pull request came from,
@@ -23,10 +23,8 @@ import {
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { gzipSync } from 'node:zlib';
 
 import { type Artifact, readArtifacts } from './artifact.ts';
-import { writeSite } from './build-site.ts';
 import { type FeedIndex, parseIndex, SCHEMA_VERSION, WORKFLOW_PATHS } from './contract.ts';
 import { appendMeasurements, detailPath } from './feed.ts';
 import { type Lane, mergeArtifacts } from './lane.ts';
@@ -112,7 +110,6 @@ export function trustedRun(event: unknown, expectedRepository: string): TrustedR
 export interface PublishOptions {
   readonly artifactsDirectory: string;
   readonly feedDirectory: string;
-  readonly siteDirectory?: string;
   readonly event: unknown;
   readonly repository: string;
   readonly publishedAt: string;
@@ -122,7 +119,6 @@ export interface PublishResult {
   readonly changed: boolean;
   readonly measurements: number;
   readonly sequence: number;
-  readonly siteFiles: number;
 }
 
 function writeJson(file: string, value: unknown): void {
@@ -130,10 +126,9 @@ function writeJson(file: string, value: unknown): void {
   writeFileSync(file, `${JSON.stringify(value, undefined, 2)}\n`);
 }
 
-/** Detail files are gzipped: a lane is a few hundred kilobytes of JSON and tens of kilobytes gzipped. */
 function writeDetail(file: string, value: unknown): void {
   mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, gzipSync(`${JSON.stringify(value)}\n`, { level: 9 }));
+  writeFileSync(file, `${JSON.stringify(value)}\n`);
 }
 
 function artifactsOfRun(directory: string, trusted: TrustedRun): Artifact[] {
@@ -186,7 +181,7 @@ function writeDetails(
   const lanesDirectory = path.join(feedDirectory, 'lanes');
   if (existsSync(lanesDirectory)) {
     for (const file of readdirSync(lanesDirectory)) {
-      if (file.endsWith('.json.gz') && !retained.has(file.slice(0, -'.json.gz'.length))) {
+      if (file.endsWith('.json') && !retained.has(file.slice(0, -'.json'.length))) {
         rmSync(path.join(lanesDirectory, file));
       }
     }
@@ -194,15 +189,15 @@ function writeDetails(
 }
 
 /**
- * Publishes one trusted run's artifacts into the feed directory and, where asked, the site
- * directory. Replaying the same run leaves the feed as it was and returns `changed: false`.
+ * Publishes one trusted run's artifacts into the feed directory. Replaying the same run leaves the
+ * feed as it was and returns `changed: false`.
  */
 export function publishRun(options: PublishOptions): PublishResult {
   const trusted = trustedRun(options.event, options.repository);
   const artifacts = artifactsOfRun(options.artifactsDirectory, trusted);
   const previous = previousIndexOf(options.feedDirectory);
   if (artifacts.length === 0) {
-    return { changed: false, measurements: 0, sequence: previous?.sequence ?? 0, siteFiles: 0 };
+    return { changed: false, measurements: 0, sequence: previous?.sequence ?? 0 };
   }
   const lanes = mergeArtifacts(artifacts, {
     repositoryUrl: `https://github.com/${trusted.repository}`,
@@ -217,11 +212,7 @@ export function publishRun(options: PublishOptions): PublishResult {
     writeDetails(options.feedDirectory, lanes, previous, next);
     writeJson(path.join(options.feedDirectory, 'index.json'), next);
   }
-  let siteFiles = 0;
-  if (options.siteDirectory !== undefined && next.measurements.length > 0) {
-    siteFiles = writeSite(options.feedDirectory, options.siteDirectory);
-  }
-  return { changed, measurements: lanes.length, sequence: next.sequence, siteFiles };
+  return { changed, measurements: lanes.length, sequence: next.sequence };
 }
 
 function main(): void {
@@ -229,7 +220,6 @@ function main(): void {
     options: {
       artifacts: { type: 'string' },
       feed: { type: 'string' },
-      site: { type: 'string' },
       event: { type: 'string' },
       repository: { type: 'string' },
     },
@@ -250,7 +240,6 @@ function main(): void {
   const result = publishRun({
     artifactsDirectory: values.artifacts,
     feedDirectory: values.feed,
-    ...(values.site !== undefined && { siteDirectory: values.site }),
     event,
     repository,
     publishedAt: nowIso(),
@@ -267,9 +256,7 @@ function main(): void {
   const feed = result.changed
     ? `feed now at sequence ${String(result.sequence)}`
     : 'feed unchanged';
-  console.log(
-    `publish: ${String(result.measurements)} measurement(s) from this run; ${feed}; ${String(result.siteFiles)} site file(s)`,
-  );
+  console.log(`publish: ${String(result.measurements)} measurement(s) from this run; ${feed}`);
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {

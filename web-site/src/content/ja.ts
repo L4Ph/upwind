@@ -141,6 +141,27 @@ export const ja = {
     npmLabel: 'npm',
     readmeLabel: 'Readme',
   },
+  compatibility: {
+    title: '互換性',
+    body: 'Next.js 公式のデプロイテストを Upwind で実行した結果です。スキップしたテストを除いて通過率を算出しています。',
+    unavailable: '現在、テスト結果を表示できません。',
+    conditions: 'Next.js {version} · Node.js {node} で検証',
+    passing: '{ran} 件中 {passing} 件が通過',
+    source: 'テスト結果',
+    none: '未計測',
+    partial: '一部のテストのみ',
+    unjudged: '失敗の原因は未分類です。',
+    incomplete: '一部の結果が欠落',
+    details: '環境別の結果と失敗の内訳',
+    notes:
+      '失敗には Next.js や実行環境に起因するものも含みます。Vercel で失敗が想定されるテストも、Upwind で完走すれば通過に数えます。',
+    counts: '失敗 {failed} 件 · スキップ {skipped} 件',
+    reasons:
+      '失敗の内訳：Next.js {upstream} 件、インフラ・環境 {environment} 件、未分類 {unknown} 件',
+    hosted: 'ホスト側キャッシュあり',
+    targets: { cloudflare: 'Cloudflare Workers', node: 'Node.js サーバー', host: 'Arkor ホスト' },
+    populations: { upstream: 'デプロイテスト', skipped: 'Next.js が通常スキップするテスト' },
+  },
   status: {
     title: '1.0 リリース前',
     body: 'Upwind は開発の初期段階にあります。利用前に以下の点をご確認ください。',

@@ -1,6 +1,6 @@
 /**
  * The published feed's shapes: one summary per measured lane in `index.json`, and a compact
- * per-suite record in `lanes/<id>.json.gz`. The deploy-tests records they are built from live in
+ * per-suite record in `lanes/<id>.json`. The deploy-tests records they are built from live in
  * `records.ts`.
  */
 
@@ -40,7 +40,6 @@ export const WORKFLOW_PATHS: ReadonlySet<string> = new Set([
   WORKFLOW,
 ]);
 export const FEED_BRANCH = 'deploy-tests-results';
-export const SITE_BRANCH = 'deploy-tests-site';
 /** How many measurements the published index keeps at most. */
 export const HISTORY_LIMIT = 200;
 
@@ -115,7 +114,7 @@ export interface SuiteReport {
   readonly failures: readonly SuiteFailure[];
 }
 
-/** `lanes/<id>.json.gz`: the per-suite record behind one measurement. */
+/** `lanes/<id>.json`: the per-suite record behind one measurement. */
 export interface LaneDetail {
   readonly schemaVersion: 1;
   readonly id: string;
@@ -344,7 +343,7 @@ function suiteReportOf(entry: unknown, id: string): SuiteReport {
   };
 }
 
-/** Validates `lanes/<id>.json.gz`. */
+/** Validates `lanes/<id>.json`. */
 export function parseLaneDetail(raw: unknown, id: string): LaneDetail {
   const read = recordOf(raw, `the detail of ${id}`);
   if (read['schemaVersion'] !== SCHEMA_VERSION || read['id'] !== id) {
